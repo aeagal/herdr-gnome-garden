@@ -15,6 +15,8 @@ garden gnome tending its own stone potager bed, and you can tell at a glance wha
     while a mole pops out of the bed.
   - *Harvest ready* (done): holds up a vegetable from its bed.
   - *Napping* (idle): dozes under a toadstool.
+- **Apprentices.** When a Claude Code agent starts subagents, a smaller gnome in its hat color joins
+  it at the bed for each one (needs the optional hook below).
 - **Huts and signs.** Every gnome has a thatched hut whose door matches its hat, and a hand-painted
   sign naming the space it's working in.
 - **The rest of the window joins in:** a wooden sidebar with "Gardens" and "Gnomes", an old-world
@@ -35,6 +37,19 @@ The scripts copy the layout, theme and the three mods (`gnome-garden`, `gnome-si
 into `~/.config/herdr-app` (or `HERDR_APP_HOME`). Run the script again after a `git pull`. The
 garden strip can be switched off from the layout's options.
 
+### Apprentices (optional)
+
+Herdr doesn't report subagents, so a small Claude Code hook records them for the garden. It needs Node,
+writes `~/.local/state/gnome-garden/<terminal>.json`, answers `{"async": true}` so Claude never waits
+on it, and does nothing outside Herdr. Register it in `~/.claude/settings.json` for the
+`SubagentStart`, `SubagentStop`, `SessionStart` and `SessionEnd` events, each like this:
+
+```json
+{ "hooks": [{ "type": "command", "command": "node \"$HOME/.config/herdr-app/mods/gnome-garden/hooks/gnome-helpers.mjs\"", "timeout": 5 }] }
+```
+
+Sessions started after that get apprentices.
+
 The signs, names and headings use the Ink Free handwriting font, which ships with Windows. On other
 systems they fall back to another font.
 
@@ -50,7 +65,8 @@ import from another mod's folder. Keep the copies the same.
 ## What it reads and runs
 
 It reads Herdr's own agent, space and terminal state. The sidebar, like Herdr's built-in one it is
-based on, runs `git` in your spaces' folders to show branches. It makes no network calls.
+based on, runs `git` in your spaces' folders to show branches. With the optional hook, the garden
+also reads `~/.local/state/gnome-garden/`. It makes no network calls.
 
 ## Credits and license
 

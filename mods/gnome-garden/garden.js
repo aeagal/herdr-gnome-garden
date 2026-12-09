@@ -4,7 +4,7 @@
 // Click a gnome to focus its agent.
 
 import { div, image } from "gpui-kit";
-import { agents, props, run, shared, theme } from "herdr";
+import { agents, home, props, readTextFile, run, shared, theme } from "herdr";
 import { ART, lookOf, gnomeName, vegetableOf, STATE_WORDS } from "./gnomes.js";
 
 // Needs you: the gnome hops while waving both arms (two poses swapped), calls out politely,
@@ -17,6 +17,8 @@ const CALLS = ["psst!", "'scuse me!", "yoo-hoo!", "pardon me!", "um, hello?", "o
 const PLOT = 250, TILE = 400, HEIGHT = 176, MARGIN = 12;
 // Sprites are drawn at 64×80 and beds at 120×40 (tools/make-art.mjs), shown larger here.
 const GNOME = 1.5, BED = 1.25, GNOME_TOP = 28;
+// Apprentices: one smaller gnome per running subagent (hooks/gnome-helpers.mjs), in front of the bed's right side.
+const HELPER = 1.05, HELPER_LEFT = 112, HELPER_TOP = 70, HELPER_GAP = 42, HELPERS_SHOWN = 2, HELPER_POLL = 2000;
 
 // Sky by the clock: night, dawn, day, dusk.
 function sky(hour) {
@@ -30,7 +32,8 @@ function sky(hour) {
 const DEMO = ["working", "blocked", "done", "idle", "working", "working"]
   .map((status, i) => ({ address: `demo${i + 3}`, status, since: i, focused: i === 0,
     space_name: ["herb garden", "turnip patch", "website", "api", "the very long space name", "docs"][i],
-    vegetable: ["carrot", "beet", "turnip", "leek", "radish", "cabbage"][i] }));
+    vegetable: ["carrot", "beet", "turnip", "leek", "radish", "cabbage"][i],
+    helpers: [[{ id: "x1" }, { id: "x2" }], [], [], [], [{ id: "y1" }, { id: "y2" }, { id: "y3" }], [{ id: "z1" }]][i] }));
 
 // Letters shrink to fit longer names on the board, down to 10 px; longer still is cut short.
 const signSize = (text) => Math.max(10, Math.min(15, 80 / (text.length * 0.58)));
@@ -83,6 +86,35 @@ export class Garden {
       const hour = new Date().getHours();
       if (hour !== this.hour) { this.hour = hour; cx.notify(); }
     });
+    this.helpers = new Map();
+    cx.timer.every(HELPER_POLL, (cx) => this.pollHelpers(cx));
+  }
+
+  // Reads each agent's running subagents from the hook's summary file; redraws only when they change.
+  async pollHelpers(cx) {
+    if (this.polling) return;
+    this.polling = true;
+    try {
+      const next = new Map();
+      for (const a of agents()) {
+        let list = [];
+        try { list = JSON.parse((await readTextFile(`${home()}/.local/state/gnome-garden/${a.address}.json`)) ?? "{}").helpers ?? []; } catch { list = []; }
+        if (list.length) next.set(a.address, list);
+      }
+      const key = JSON.stringify([...next]);
+      if (key !== this.helpersKey) { this.helpersKey = key; this.helpers = next; cx.notify(); }
+    } finally { this.polling = false; }
+  }
+
+  // An apprentice: smaller, in its gnome's hat color, always working with a tool of its own.
+  apprentice(a, h, k, hat) {
+    const look = { ...lookOf(`${a.address}:${h.id}`, 0), hat };
+    const w = 64 * HELPER, ht = 80 * HELPER;
+    const stack = (pose) => layers(look, pose).map(file => abs(image(ART(file)).w(w).h(ht), 0, 0));
+    return abs(div().id(`helper-${a.address}-${h.id}`).w(w).h(ht)
+      .children([["workA", 1000, -999], ["workB", -999, 1000]].map(([pose, from, to]) =>
+        abs(div().id(`helper-${pose}-${a.address}-${h.id}`).w(w).h(ht).children(stack(pose)), 0, 0)
+          .loop("opacity", { from, to, period: WORK, easing: "linear" }))), HELPER_LEFT + k * HELPER_GAP, HELPER_TOP);
   }
 
   // A bumblebee looping lazily over a working gnome's bed.
@@ -144,11 +176,14 @@ export class Garden {
           .loop("opacity", { from, to, period: swap[2], easing: "linear" }))
       : stack(POSE[status]);
     const hop = status === "blocked";
+    const helpers = a.helpers ?? this.helpers.get(a.address) ?? [];
+    const extra = helpers.length - HELPERS_SHOWN;
+    const tip = [name, where, helpers.length ? `${helpers.length} apprentice${helpers.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ");
     return div()
       .id(`plot-${a.address}`)
       .absolute().left(left).top(0).w(PLOT).h(HEIGHT)
       .cursor_pointer()
-      .tooltip(where ? `${name} · ${where}` : name)
+      .tooltip(tip)
       .on_click(() => run("agent.focus", { terminal: a.address }))
       .children(hut(`hut-${a.address}`, look.hat))
       .when(Boolean(a.space_name), el => el.child(sign(a.space_name)))
@@ -163,6 +198,9 @@ export class Garden {
         .loop("width", { from: 50, to: 34, period: HOP }).loop("left", { from: 20, to: 28, period: HOP })))
       .child(abs(div().id(`gnome-${a.address}`).w(64 * GNOME).h(80 * GNOME).children(sprite), 0, GNOME_TOP)
         .when(hop, el => el.loop("top", { from: GNOME_TOP, to: GNOME_TOP - 11, period: HOP })))
+      .children(helpers.slice(0, HELPERS_SHOWN).map((h, k) => this.apprentice(a, h, k, look.hat)))
+      .when(extra > 0, el => el.child(abs(div().h(18).px(6).rounded(9).bg("#1b1d16cc").flex().items_center()
+        .text_size(11).font_bold().text_color("#f3efe6").child(`+${extra}`), HELPER_LEFT + HELPERS_SHOWN * HELPER_GAP + 26, HELPER_TOP + 50)))
       .children(this.effects(look.tool, status, i))
       .child(abs(div().w(182).flex().justify_center(), 0, 152)
         .child(div().px(7).h(20).flex().items_center().gap(5).rounded(6).bg("#1b1d16cc")
